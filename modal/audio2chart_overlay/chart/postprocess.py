@@ -288,6 +288,16 @@ class AudioEnvelope:
         return self.loudness[int(onset_s / self.hop_s)] >= floor
 
 
+# Pitch contour: a harmonic-summed constant-Q salience over the guitar/bass range. It is
+# only used to decide *whether the pitch moved* between two notes, never to score a chart,
+# so it is deliberately separate from the onset/beat analysis the scorer also runs.
+PITCH_HOP = 256
+PITCH_LOW_MIDI = 40          # E2
+PITCH_FUNDAMENTALS = 36      # E2..D#5
+PITCH_BINS = PITCH_FUNDAMENTALS + 24
+PITCH_HARMONICS = ((0, 1.0), (12, 0.5), (19, 0.33), (24, 0.25))
+
+
 @dataclass
 class AudioAnalysis:
     """What the post-processors need to know about the audio a chart is built from."""
@@ -296,6 +306,8 @@ class AudioAnalysis:
     onsets: list      # onset peak times in seconds, ascending
     onset_env: list   # z-scored onset strength per frame
     hop_s: float
+    salience: object = None   # (PITCH_FUNDAMENTALS, frames) array, columns sum to 1; or None
+    pitch_hop_s: float = 0.0
 
     def strength_at(self, seconds):
         """Onset strength around `seconds` (peak within +/-30 ms); higher = clearer attack."""
@@ -303,9 +315,30 @@ class AudioAnalysis:
         last = min(len(self.onset_env), int((seconds + 0.03) / self.hop_s) + 1)
         return max(self.onset_env[first:last], default=0.0)
 
+    def pitch_at(self, seconds, min_share=0.10):
+        """Dominant pitch (fractional MIDI number) of the note struck at `seconds`, or None.
 
-def load_analysis(audio_path, sample_rate=ANALYSIS_SAMPLE_RATE, hop_length=ANALYSIS_HOP):
-    """Loudness envelope and onset peaks of an audio file (requires librosa and scipy)."""
+        Averages the salience over the 20-120 ms after the attack, where the pitch has
+        settled; None when no single pitch stands out (noise, a chord, silence).
+        """
+        if self.salience is None or self.pitch_hop_s <= 0:
+            return None
+        frames = self.salience.shape[1]
+        first = max(0, int((seconds + 0.02) / self.pitch_hop_s))
+        last = min(frames, int((seconds + 0.12) / self.pitch_hop_s) + 1)
+        if last <= first:
+            return None
+        mean = self.salience[:, first:last].mean(axis=1)
+        peak = int(mean.argmax())
+        if mean[peak] < min_share:
+            return None
+        # Parabolic refinement is unnecessary: only semitone-sized moves matter.
+        return float(PITCH_LOW_MIDI + peak)
+
+
+def load_analysis(audio_path, sample_rate=ANALYSIS_SAMPLE_RATE, hop_length=ANALYSIS_HOP, pitch=False):
+    """Loudness envelope and onset peaks of an audio file; with `pitch`, also a pitch
+    salience track for `AudioAnalysis.pitch_at` (needs librosa, scipy)."""
     import librosa
     import numpy as np
     from scipy.signal import find_peaks
@@ -316,11 +349,20 @@ def load_analysis(audio_path, sample_rate=ANALYSIS_SAMPLE_RATE, hop_length=ANALY
     fps = sr / hop_length
     peaks, _ = find_peaks(env, height=1.0, distance=max(1, int(0.05 * fps)))
     rms = librosa.feature.rms(y=wav, hop_length=hop_length)[0]
+    salience = None
+    if pitch:
+        cqt = np.abs(librosa.cqt(
+            wav, sr=sr, hop_length=PITCH_HOP, fmin=librosa.midi_to_hz(PITCH_LOW_MIDI),
+            n_bins=PITCH_BINS, bins_per_octave=12))
+        total = sum(weight * cqt[offset:offset + PITCH_FUNDAMENTALS] for offset, weight in PITCH_HARMONICS)
+        salience = (total / (total.sum(axis=0, keepdims=True) + 1e-9)).astype(np.float32)
     return AudioAnalysis(
         envelope=AudioEnvelope(rms.tolist(), hop_length / sr),
         onsets=(peaks / fps).tolist(),
         onset_env=env.astype(np.float32).tolist(),
         hop_s=hop_length / sr,
+        salience=salience,
+        pitch_hop_s=PITCH_HOP / sr,
     )
 
 
@@ -565,6 +607,75 @@ def limit_playable(groups, tempo_map, difficulty, strength=None):
     return [replace(groups[i], lanes=lanes[i]) for i in kept]
 
 
+# A repeated fret is only changed where the audio's pitch moved at least this far.
+VARY_MIN_SEMITONES = 1.0
+VARY_MAX_STEP = 2   # frets per note; stays under BIG_JUMP
+
+
+def _single_fret(group):
+    return group.lanes[0] if len(group.lanes) == 1 and group.lanes[0] != OPEN else None
+
+
+def _contour(pitches, min_semitones, max_step):
+    """Relative fret offsets that follow `pitches`: a rise adds frets, a fall removes them.
+
+    One fret per two semitones (at most `max_step`); a missing pitch or a move under
+    `min_semitones` stays flat. If the walk spans more than the five frets, it is first
+    taken a fret at a time and then scaled to fit, which keeps every move in the
+    direction of the pitch.
+    """
+    def walk(cap):
+        last, level = pitches[0], 0
+        offsets = [0]
+        for pitch in pitches[1:]:
+            if pitch is not None and last is not None and abs(pitch - last) >= min_semitones:
+                level += (1 if pitch > last else -1) * min(cap, max(1, round(abs(pitch - last) / 2)))
+            offsets.append(level)
+            if pitch is not None:
+                last = pitch
+        return offsets
+
+    offsets = walk(max_step)
+    if max(offsets) - min(offsets) > 4:
+        offsets = walk(1)
+    span = max(offsets) - min(offsets)
+    if span > 4:
+        low = min(offsets)
+        offsets = [low + round((o - low) * 4 / span) for o in offsets]
+    return offsets
+
+
+def vary_frets(groups, tempo_map, pitch_at, min_semitones=VARY_MIN_SEMITONES, max_step=VARY_MAX_STEP):
+    """Follow the audio's pitch contour where the model repeated one fret.
+
+    The model often charts a run of notes on a single fret even though the pitch moves.
+    For each maximal run of consecutive single notes on the same fret, the run's whole
+    pitch contour is mapped onto the neck at once (`_contour`) and shifted so it fits in
+    frets 0-4 as close as possible to the fret the model chose. A fret therefore never
+    moves against the pitch, and no step folds back onto the same fret.
+    Notes whose pitch did not move stay on the previous note's fret; chords, open notes
+    and every fret the model already varied are left as they are, so a genuinely repeated
+    note stays repeated.
+    """
+    out = list(groups)
+    start = 0
+    while start < len(groups):
+        fret = _single_fret(groups[start])
+        end = start + 1
+        if fret is not None:
+            while end < len(groups) and groups[end].lanes == groups[start].lanes:
+                end += 1
+        if fret is not None and end - start >= 2:
+            pitches = [pitch_at(tempo_map.tick_to_seconds(g.tick)) for g in groups[start:end]]
+            offsets = _contour(pitches, min_semitones, max_step)
+            base = min(4 - max(offsets), max(-min(offsets), fret))
+            for i, offset in zip(range(start, end), offsets):
+                if base + offset != fret:
+                    out[i] = replace(groups[i], lanes=(base + offset,))
+        start = end
+    return out
+
+
 def add_sustains(
     groups,
     tempo_map,
@@ -760,6 +871,7 @@ def build_tracks(
     playable=True,
     strength=None,
     dynamics=True,
+    pitch_at=None,
 ):
     """Expand Expert model output into decoded note lines per difficulty.
 
@@ -790,6 +902,8 @@ def build_tracks(
         expert = shape_to_dynamics(expert, tempo_map, envelope, strength)
     if playable:
         expert = limit_playable(expert, tempo_map, "Expert", strength)
+    if pitch_at is not None:
+        expert = vary_frets(expert, tempo_map, pitch_at)
     phase = estimate_grid_phase(expert, tempo_map) if align_to_notes else 0
     grid = default_grid(tempo_map, phase)
     windows = star_power_windows(expert, tempo_map, phase=phase) if star_power else []

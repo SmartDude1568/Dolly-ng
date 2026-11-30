@@ -123,6 +123,12 @@ def build_parser():
         "--dynamics", action=argparse.BooleanOptionalAction, default=True,
         help="Make the note density follow the loudness of the audio (default: on)."
     )
+    parser.add_argument(
+        "--vary-frets", action=argparse.BooleanOptionalAction, default=False,
+        help="Where the model repeats one fret, follow the audio's pitch contour instead: "
+             "a note whose pitch moved goes up or down the neck. Off until measured on "
+             "real audio (default: off)."
+    )
 
     # Output path (optional)
     parser.add_argument(
@@ -191,7 +197,7 @@ def assemble_chart(seqs, args, grid_ms, pad_token_id, log=print):
     analysis = None
     if args.sustains or args.trim_silence or args.playable or args.onset_snap_ms > 0:
         try:
-            analysis = postprocess.load_analysis(args.audio_path)
+            analysis = postprocess.load_analysis(args.audio_path, pitch=args.vary_frets)
         except Exception as error:
             log(f"Audio analysis unavailable ({error}); no onset alignment, silence "
                 f"trimming or sustains")
@@ -230,6 +236,7 @@ def assemble_chart(seqs, args, grid_ms, pad_token_id, log=print):
         playable=args.playable,
         dynamics=args.dynamics,
         strength=analysis.strength_at if analysis is not None else None,
+        pitch_at=analysis.pitch_at if analysis is not None and args.vary_frets else None,
         # A tempo map with no tracked beats puts beat one at t=0 (or at the phase it was
         # given); find where the beats really fall from the notes themselves.
         align_to_notes=sync_events is None,
