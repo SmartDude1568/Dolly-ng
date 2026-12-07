@@ -41,7 +41,7 @@ export interface FileRecord {
 
 // ── Tasks ───────────────────────────────────────────────────────────────
 
-export type TaskType = "split_stems" | "audio2chart" | "upload_s3";
+export type TaskType = "split_stems" | "audio2chart" | "create_output_file";
 
 export type TaskStatus =
     | "pending"

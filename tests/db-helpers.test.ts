@@ -242,7 +242,7 @@ async function main(): Promise<void> {
             await db.dbInsertTask(task("tl_1", user, { type: "split_stems", status: "completed", created_at: iso(1) }));
             await db.dbInsertTask(task("tl_2", user, { type: "audio2chart", status: "completed", created_at: iso(2) }));
             await db.dbInsertTask(task("tl_3", user, { type: "audio2chart", status: "failed", created_at: iso(3) }));
-            await db.dbInsertTask(task("tl_4", user, { type: "upload_s3", status: "pending", created_at: iso(4) }));
+            await db.dbInsertTask(task("tl_4", user, { type: "create_output_file", status: "pending", created_at: iso(4) }));
             await db.dbInsertTask(task("tl_other", "u_else", { type: "audio2chart", status: "completed", created_at: iso(5) }));
 
             const ids = async (status?: string, type?: string, page = 1, perPage = 50) => {
@@ -283,7 +283,7 @@ async function main(): Promise<void> {
 
         await step("dbInsertConversion/dbGetConversion: links tasks in creation order; missing → null", async () => {
             const user = "u_conv";
-            await db.dbInsertTask(task("c1_upload", user, { type: "upload_s3", created_at: iso(3) }));
+            await db.dbInsertTask(task("c1_upload", user, { type: "create_output_file", created_at: iso(3) }));
             await db.dbInsertTask(task("c1_split", user, { type: "split_stems", created_at: iso(1) }));
             await db.dbInsertTask(task("c1_a2c", user, { type: "audio2chart", status: "processing", created_at: iso(2) }));
             await db.dbInsertConversion(conversion("conv_1", user, { created_at: iso(10) }), ["c1_upload", "c1_split", "c1_a2c"]);
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
             assert.deepStrictEqual(got.tasks, [
                 { task_id: "c1_split", type: "split_stems", status: "pending" },
                 { task_id: "c1_a2c", type: "audio2chart", status: "processing" },
-                { task_id: "c1_upload", type: "upload_s3", status: "pending" },
+                { task_id: "c1_upload", type: "create_output_file", status: "pending" },
             ]);
             assert.deepStrictEqual(await db.dbGetConversionTasks("conv_1"), got.tasks);
 

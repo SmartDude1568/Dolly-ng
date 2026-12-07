@@ -112,13 +112,14 @@
             const intervals = [];
             for (let i = 1; i < taps.length; i++) intervals.push(taps[i] - taps[i - 1]);
             const avg = intervals.reduce((a, b) => a + b, 0) / intervals.length;
-            return Math.round((60000 / avg) * 10) / 10;
+            return Math.round(60000 / avg);
         };
     }
 
     function clampBpm(v) {
         if (!Number.isFinite(v)) return null;
-        return Math.min(400, Math.max(20, v));
+        // Whole numbers only: the chart service takes an integer BPM.
+        return Math.round(Math.min(400, Math.max(20, v)));
     }
 
     // <audio> refuses a blob whose type is empty or application/octet-stream
@@ -167,7 +168,7 @@
                 <div class="metro-bpm">
                     <button class="btn btn-ghost metro-step" data-step="-1">−</button>
                     <div class="metro-readout">
-                        <input type="number" class="metro-input" min="20" max="400" step="0.5" value="${current}">
+                        <input type="number" class="metro-input" min="20" max="400" step="1" value="${current}">
                         <span class="metro-unit">BPM</span>
                     </div>
                     <button class="btn btn-ghost metro-step" data-step="1">+</button>
@@ -226,6 +227,8 @@
             const v = Number(input.value);
             if (Number.isFinite(v)) setBpm(v, true);
         });
+        // Typed decimals are rounded; show the value that will actually be saved.
+        input.addEventListener("change", () => { input.value = current; });
         overlay.querySelectorAll(".metro-step").forEach((b) =>
             b.addEventListener("click", () => setBpm(current + Number(b.dataset.step), false)));
         $(".metro-tap").addEventListener("click", () => {

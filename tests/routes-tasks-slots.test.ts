@@ -185,11 +185,11 @@ async function main(): Promise<void> {
             for (const s of slots.values()) s.status = "busy"; // keep everything queued; irrelevant here
             const split = await createTask(A.token, { type: "split_stems", input_file_id: fileA });
             const chart = await createTask(A.token, { type: "audio2chart", input_file_id: fileA });
-            const s3 = await createTask(A.token, { type: "upload_s3", input_file_id: fileA });
-            for (const r of [split, chart, s3]) assert.strictEqual(r.status, 201, r.text);
+            const outputFileTask = await createTask(A.token, { type: "create_output_file", input_file_id: fileA });
+            for (const r of [split, chart, outputFileTask]) assert.strictEqual(r.status, 201, r.text);
             assert.deepStrictEqual(split.json.settings, { stems: 4, model: "orion" });
             assert.deepStrictEqual(chart.json.settings, { difficulty: "expert", instrument: "guitar" });
-            assert.deepStrictEqual(s3.json.settings, {});
+            assert.deepStrictEqual(outputFileTask.json.settings, {});
             // persisted, not just echoed
             assert.deepStrictEqual((await dbTask(split.json.task_id))?.settings, { stems: 4, model: "orion" });
             resetSlots();
@@ -213,10 +213,10 @@ async function main(): Promise<void> {
 
         await step("create: response shape for a fresh task, and the public view hides user_id", async () => {
             for (const s of slots.values()) s.status = "busy";
-            const res = await createTask(A.token, { type: "upload_s3", input_file_id: fileA });
+            const res = await createTask(A.token, { type: "create_output_file", input_file_id: fileA });
             assert.strictEqual(res.status, 201);
             assert.match(res.json.task_id, /^task_[0-9a-f-]{36}$/);
-            assert.strictEqual(res.json.type, "upload_s3");
+            assert.strictEqual(res.json.type, "create_output_file");
             assert.strictEqual(res.json.input_file_id, fileA);
             assert.strictEqual(res.json.progress, 0);
             assert.strictEqual(res.json.started_at, null);
@@ -270,9 +270,9 @@ async function main(): Promise<void> {
             assert.strictEqual(row?.slot_id, null);
             assert.strictEqual(slots.get("slot_01")!.current_task_id, first.json.task_id, "busy slot keeps its task");
 
-            // upload_s3 is also served only by slot_01, which is busy → queued as well.
-            const s3 = await createTask(A.token, { type: "upload_s3", input_file_id: fileA });
-            assert.strictEqual(s3.json.status, "queued");
+            // create_output_file is also served only by slot_01, which is busy → queued as well.
+            const outputFileTask = await createTask(A.token, { type: "create_output_file", input_file_id: fileA });
+            assert.strictEqual(outputFileTask.json.status, "queued");
             // …while audio2chart still finds its idle slot.
             const chart = await createTask(A.token, { type: "audio2chart", input_file_id: fileA });
             assert.strictEqual(chart.json.status, "assigned");
@@ -336,7 +336,7 @@ async function main(): Promise<void> {
             a: await seedTask(C.userId, fileC, { type: "split_stems", status: "completed", createdAt: at(1) }),
             b: await seedTask(C.userId, fileC, { type: "audio2chart", status: "pending", createdAt: at(2) }),
             c: await seedTask(C.userId, fileC, { type: "audio2chart", status: "completed", createdAt: at(3) }),
-            d: await seedTask(C.userId, fileC, { type: "upload_s3", status: "failed", createdAt: at(4) }),
+            d: await seedTask(C.userId, fileC, { type: "create_output_file", status: "failed", createdAt: at(4) }),
             e: await seedTask(C.userId, fileC, { type: "audio2chart", status: "completed", createdAt: at(5) }),
         };
         const taskIds = (r: { json: TaskList }) => r.json.tasks.map((t) => t.task_id);
@@ -540,7 +540,7 @@ async function main(): Promise<void> {
             const idle = await internal("");
             assert.strictEqual(idle.status, 200);
             assert.deepStrictEqual(idle.json.slots, [
-                { slot_id: "slot_01", status: "idle", capabilities: ["split_stems", "upload_s3"], current_task_id: null, gpu_server: null },
+                { slot_id: "slot_01", status: "idle", capabilities: ["split_stems", "create_output_file"], current_task_id: null, gpu_server: null },
                 { slot_id: "slot_02", status: "idle", capabilities: ["audio2chart"], current_task_id: null, gpu_server: "gpu-01.internal" },
             ]);
             const task = await createTask(A.token, { type: "split_stems", input_file_id: fileA });
@@ -668,7 +668,7 @@ async function main(): Promise<void> {
 
             // and brand-new work created after a release is scheduled onto the freed slot directly
             await internal("/slot_01/release", { method: "POST" });
-            const three = await createTask(A.token, { type: "upload_s3", input_file_id: fileA });
+            const three = await createTask(A.token, { type: "create_output_file", input_file_id: fileA });
             assert.strictEqual(three.json.status, "assigned");
             assert.strictEqual(three.json.slot_id, "slot_01");
             resetSlots();

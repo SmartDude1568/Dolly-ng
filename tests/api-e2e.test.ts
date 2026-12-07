@@ -385,7 +385,7 @@ async function main(): Promise<void> {
             assert.strictEqual(status, 201, JSON.stringify(json));
             assert.ok(json.conversion_id, "conversion_id returned");
             assert.strictEqual(json.status, "in_progress");
-            // One split + four unique audio2chart instruments + one upload task.
+            // One split + four unique audio2chart instruments + one create_output_file task.
             assert.strictEqual(json.tasks.length, 6);
             conversionId = json.conversion_id;
         });

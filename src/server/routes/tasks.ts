@@ -15,7 +15,7 @@ export const tasksRouter = Router();
 
 tasksRouter.use(requireAuth);
 
-const VALID_TASK_TYPES: ReadonlySet<string> = new Set(["split_stems", "audio2chart", "upload_s3"]);
+const VALID_TASK_TYPES: ReadonlySet<string> = new Set(["split_stems", "audio2chart", "create_output_file"]);
 
 // ── POST /tasks ─────────────────────────────────────────────────────────
 
@@ -133,7 +133,7 @@ function buildDefaultSettings(type: TaskType): Record<string, unknown> {
             return { stems: 4, model: "orion" };
         case "audio2chart":
             return { difficulty: "expert", instrument: "guitar" };
-        case "upload_s3":
+        case "create_output_file":
             return {};
     }
 }

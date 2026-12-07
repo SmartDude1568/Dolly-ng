@@ -133,9 +133,9 @@ conversionsRouter.post("/", async (req, res) => {
         taskRecords.push(makeTask(userId, "audio2chart", input_file_id, { difficulty: difficulty.value, instrument }, now));
     }
 
-    // 3. upload_s3 task
+    // 3. create_output_file task (packages the .sng and writes it to disk)
     taskRecords.push(
-        makeTask(userId, "upload_s3", input_file_id, metadata.value ? { metadata: metadata.value } : {}, now),
+        makeTask(userId, "create_output_file", input_file_id, metadata.value ? { metadata: metadata.value } : {}, now),
     );
 
     // Persist all tasks
@@ -221,9 +221,9 @@ conversionsRouter.get("/:conversion_id/download", async (req, res) => {
         return;
     }
 
-    const uploadSummary = record.tasks.find((t) => t.type === "upload_s3");
-    const uploadTask = uploadSummary ? await dbGetTask(uploadSummary.task_id) : null;
-    const outputFileId = uploadTask?.output_file_id;
+    const outputSummary = record.tasks.find((t) => t.type === "create_output_file");
+    const outputTask = outputSummary ? await dbGetTask(outputSummary.task_id) : null;
+    const outputFileId = outputTask?.output_file_id;
     const outputFile = outputFileId ? await dbGetFile(outputFileId) : null;
 
     if (!outputFile || !fs.existsSync(outputFile.local_path)) {

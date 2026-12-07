@@ -100,7 +100,9 @@ export class ModalAudio2Chart {
         if (options.album !== undefined) opts.album = options.album;
         if (options.genre !== undefined) opts.genre = options.genre;
         if (options.charter !== undefined) opts.charter = options.charter;
-        if (options.bpm !== undefined) opts.bpm = options.bpm;
+        if (options.bpm !== undefined && Number.isFinite(Number(options.bpm))) {
+            opts.bpm = Math.round(Number(options.bpm));
+        }
         if (options.resolution !== undefined) opts.resolution = options.resolution;
         this.opts = opts;
     }

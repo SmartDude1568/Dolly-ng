@@ -78,6 +78,18 @@ async function runTests(): Promise<void> {
         assert.strictEqual(form.get("bpm"), "120");
     });
 
+    await test("should send a fractional BPM as a whole number (endpoint parses bpm as an integer)", async () => {
+        const sent: (FormDataEntryValue | null)[] = [];
+        const fetchFn = (async (_url: unknown, init?: RequestInit) => {
+            sent.push((init?.body as FormData).get("bpm"));
+            return new Response(SAMPLE_CHART, { status: 200 });
+        }) as typeof fetch;
+        for (const bpm of [114.6, 114.4, 98.5]) {
+            await new Audio2ChartModal({ endpointUrl: "https://x", bpm, fetchFn }).generateText(AUDIO);
+        }
+        assert.deepStrictEqual(sent, ["115", "114", "99"]);
+    });
+
     await test("should NOT send a token header when none is configured", async () => {
         let headers: Record<string, string> = {};
         const fetchFn = (async (_url: unknown, init?: RequestInit) => {

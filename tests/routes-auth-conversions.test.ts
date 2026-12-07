@@ -622,7 +622,7 @@ async function main(): Promise<void> {
             assert.strictEqual(res.json.download_url, null);
             assert.deepStrictEqual(
                 res.json.tasks.map((t) => t.type),
-                ["split_stems", "audio2chart", "audio2chart", "audio2chart", "upload_s3"],
+                ["split_stems", "audio2chart", "audio2chart", "audio2chart", "create_output_file"],
             );
             assert.ok(res.json.tasks.every((t) => t.status === "pending"));
 
@@ -693,7 +693,7 @@ async function main(): Promise<void> {
         await step("create: a generated output of a finished conversion cannot be used as a conversion input", async () => {
             const rows = await h.sql`
                 SELECT t.output_file_id FROM tasks t JOIN conversion_tasks ct ON ct.task_id = t.task_id
-                WHERE ct.conversion_id = ${multiConversionId} AND t.type = 'upload_s3'`;
+                WHERE ct.conversion_id = ${multiConversionId} AND t.type = 'create_output_file'`;
             const res = await h.request<ApiError>("/v1/conversions", {
                 method: "POST",
                 token: alice.token,
@@ -811,7 +811,7 @@ async function main(): Promise<void> {
                 assert.deepStrictEqual(failedConv.tasks.map((t) => `${t.type}:${t.status}`), [
                     "split_stems:failed",
                     "audio2chart:pending",
-                    "upload_s3:pending",
+                    "create_output_file:pending",
                 ]);
                 assert.strictEqual(failedConv.download_url, null);
             } finally {
@@ -858,7 +858,7 @@ async function main(): Promise<void> {
                 createdAt: "2026-01-01T00:00:00Z",
                 tasks: [
                     { id: "task_ghost_split", type: "split_stems", status: "failed" },
-                    { id: "task_ghost_up", type: "upload_s3", status: "pending" },
+                    { id: "task_ghost_up", type: "create_output_file", status: "pending" },
                 ],
             });
             await h.sql`DELETE FROM files WHERE file_id = ${ghostFile}`;
@@ -872,7 +872,7 @@ async function main(): Promise<void> {
         });
 
         await step("download: completed conversion with no registered output, or whose file vanished from disk → 404", async () => {
-            // Completed, but the upload task never recorded an output file.
+            // Completed, but the create_output_file task never recorded an output file.
             const f = await seedFile(alice.userId, { name: "NoOutput.wav" });
             await seedConversion({
                 conversionId: "conv_nooutput",
@@ -880,7 +880,7 @@ async function main(): Promise<void> {
                 status: "completed",
                 inputFileId: f,
                 createdAt: "2026-01-02T00:00:00Z",
-                tasks: [{ id: "task_noout_up", type: "upload_s3", status: "completed" }],
+                tasks: [{ id: "task_noout_up", type: "create_output_file", status: "completed" }],
             });
             const noOut = await h.request<ApiError>("/v1/conversions/conv_nooutput/download", { token: alice.token });
             assert.strictEqual(noOut.status, 404);
@@ -927,7 +927,7 @@ async function main(): Promise<void> {
             assert.deepStrictEqual(bDone.tasks.map((t) => `${t.type}:${t.status}`), [
                 "split_stems:completed",
                 "audio2chart:completed",
-                "upload_s3:failed",
+                "create_output_file:failed",
             ]);
         });
 
