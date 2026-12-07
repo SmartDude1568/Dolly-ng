@@ -174,7 +174,7 @@ async function main(): Promise<void> {
 
     interface SeedTask {
         id: string;
-        type: "split_stems" | "audio2chart" | "upload_s3";
+        type: "split_stems" | "audio2chart" | "create_output_file";
         status: string;
         settings?: Record<string, unknown>;
         error?: { code: string; message: string };
@@ -215,7 +215,7 @@ async function main(): Promise<void> {
             status: statuses[i + 1] ?? "pending",
             settings: { difficulty, instrument },
         })),
-        { id: `${prefix}_upload`, type: "upload_s3", status: statuses[instruments.length + 1] ?? "pending" },
+        { id: `${prefix}_upload`, type: "create_output_file", status: statuses[instruments.length + 1] ?? "pending" },
     ];
 
     try {
@@ -263,7 +263,7 @@ async function main(): Promise<void> {
                 { id: "reset_bass", type: "audio2chart", status: "completed", settings: { difficulty: "hard", instrument: "bass" } },
                 { id: "reset_drums", type: "audio2chart", status: "assigned", settings: { difficulty: "hard", instrument: "drums" } },
                 { id: "reset_keys", type: "audio2chart", status: "cancelled", settings: { difficulty: "hard", instrument: "keys" } },
-                { id: "reset_upload", type: "upload_s3", status: "queued" },
+                { id: "reset_upload", type: "create_output_file", status: "queued" },
             ]);
 
             // Hold the worker inside the split so the DB reflects exactly what resume did.
@@ -339,7 +339,7 @@ async function main(): Promise<void> {
             );
             assert.deepStrictEqual(Object.values(await taskStatuses("conv_int_ok")), ["completed", "completed", "completed"]);
 
-            // The malformed conversion (no split/upload tasks) fails visibly instead of hanging.
+            // The malformed conversion (no split/output tasks) fails visibly instead of hanging.
             assert.strictEqual(await convStatus("conv_int_bare"), "failed");
             // The conversion whose input vanished was skipped: still in_progress, tasks as seeded.
             assert.strictEqual(await convStatus("conv_int_gone"), "in_progress");

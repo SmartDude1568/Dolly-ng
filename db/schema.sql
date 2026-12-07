@@ -63,6 +63,11 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS tasks_user_id_idx ON tasks(user_id);
 CREATE INDEX IF NOT EXISTS tasks_status_idx  ON tasks(status);
 
+-- Data migration: the final pipeline task type was renamed from 'upload_s3'
+-- to 'create_output_file' (it packages the .sng to local disk, never S3).
+-- Idempotent: a re-run matches no rows.
+UPDATE tasks SET type = 'create_output_file' WHERE type = 'upload_s3';
+
 -- Conversions
 
 CREATE TABLE IF NOT EXISTS conversions (

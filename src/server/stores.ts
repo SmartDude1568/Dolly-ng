@@ -13,7 +13,7 @@ export const slots = new Map<string, SlotRecord>([
         {
             slot_id: "slot_01",
             status: "idle",
-            capabilities: ["split_stems", "upload_s3"],
+            capabilities: ["split_stems", "create_output_file"],
             current_task_id: null,
             gpu_server: null,
         },

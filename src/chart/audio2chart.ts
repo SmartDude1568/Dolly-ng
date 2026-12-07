@@ -99,7 +99,10 @@ export class Audio2ChartModal {
         if (o.modelName !== undefined) form.append("model_name", o.modelName);
         if (o.temperature !== undefined) form.append("temperature", String(o.temperature));
         if (o.topK !== undefined) form.append("top_k", String(o.topK));
-        if (o.bpm !== undefined) form.append("bpm", String(o.bpm));
+        // The endpoint parses `bpm` as an integer and rejects "114.6" with a 422.
+        if (o.bpm !== undefined && Number.isFinite(Number(o.bpm))) {
+            form.append("bpm", String(Math.round(Number(o.bpm))));
+        }
         if (o.resolution !== undefined) form.append("resolution", String(o.resolution));
         if (name !== undefined) form.append("name", name);
         if (artist !== undefined) form.append("artist", artist);

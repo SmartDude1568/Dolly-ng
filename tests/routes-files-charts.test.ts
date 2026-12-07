@@ -586,23 +586,26 @@ async function main(): Promise<void> {
             h.request<FileOut & ApiErr>(`/v1/files/${id}`, { method: "PATCH", token, ...(json !== undefined ? { json } : {}) });
 
         await step("patch: confirms a BPM, persists it, and the file reads back with it", async () => {
-            const res = await patch(A.token, fileA, { bpm: 128.5 });
+            const res = await patch(A.token, fileA, { bpm: 128 });
             assert.strictEqual(res.status, 200, res.text);
-            assert.strictEqual(res.json.bpm, 128.5);
+            assert.strictEqual(res.json.bpm, 128);
             assert.strictEqual(res.json.file_id, fileA);
             assert.strictEqual(res.json.name, "song.wav");
-            assert.strictEqual((await dbFile(fileA))?.bpm, 128.5);
+            assert.strictEqual((await dbFile(fileA))?.bpm, 128);
             const got = await h.request<FileOut>(`/v1/files/${fileA}`, { token: A.token });
-            assert.strictEqual(got.json.bpm, 128.5);
+            assert.strictEqual(got.json.bpm, 128);
         });
 
-        await step("patch: fractional BPM is rounded to 2 decimals; numeric strings are accepted", async () => {
-            const rounded = await patch(A.token, fileA, { bpm: 120.456 });
+        await step("patch: fractional BPM is rounded to the nearest whole number; numeric strings are accepted", async () => {
+            const rounded = await patch(A.token, fileA, { bpm: 114.6 });
             assert.strictEqual(rounded.status, 200);
-            assert.strictEqual(rounded.json.bpm, 120.46);
+            assert.strictEqual(rounded.json.bpm, 115);
+            assert.strictEqual((await dbFile(fileA))?.bpm, 115);
+            const down = await patch(A.token, fileA, { bpm: 120.456 });
+            assert.strictEqual(down.json.bpm, 120);
             const str = await patch(A.token, fileA, { bpm: "98.5" });
             assert.strictEqual(str.status, 200);
-            assert.strictEqual(str.json.bpm, 98.5);
+            assert.strictEqual(str.json.bpm, 99);
         });
 
         await step("patch: BPM bounds — 400 is allowed, >400, 0, negatives, NaN and non-numeric are 400", async () => {

@@ -2,12 +2,13 @@
  * Conversion worker — drives the full Dolly pipeline for a single conversion.
  *
  * Stages (one DB task each):
- *   split_stems  — LALAL.ai separates the song into per-instrument stems
- *   audio2chart  — each stem is charted by the Modal audio2chart service; the
- *                  resulting [ExpertSingle] section is remapped onto the target
- *                  Clone Hero instrument track
- *   upload_s3    — the merged notes.chart, the full mix, the stem audio and a
- *                  song.ini are packaged into a downloadable .sng archive
+ *   split_stems        — LALAL.ai separates the song into per-instrument stems
+ *   audio2chart        — each stem is charted by the Modal audio2chart service;
+ *                        the resulting [ExpertSingle] section is remapped onto
+ *                        the target Clone Hero instrument track
+ *   create_output_file — the merged notes.chart, the full mix, the stem audio
+ *                        and a song.ini are packaged into a downloadable .sng
+ *                        archive written to local disk
  *
  * The worker runs in-process (fire-and-forget) and reports progress by
  * updating the task / conversion rows in Neon.
@@ -362,7 +363,7 @@ export async function runConversion(args: RunConversionArgs): Promise<void> {
 
     const splitTask = tasks.find((t) => t.type === "split_stems");
     const a2cTasks = tasks.filter((t) => t.type === "audio2chart");
-    const uploadTask = tasks.find((t) => t.type === "upload_s3");
+    const outputTask = tasks.find((t) => t.type === "create_output_file");
 
     const workDir = path.join(OUTPUT_DIR, "conversions", convId);
     fs.mkdirSync(workDir, { recursive: true });
@@ -371,8 +372,8 @@ export async function runConversion(args: RunConversionArgs): Promise<void> {
     let active: TaskRecord | undefined;
 
     try {
-        if (!splitTask || !uploadTask) {
-            throw new Error("conversion is missing required split/upload tasks");
+        if (!splitTask || !outputTask) {
+            throw new Error("conversion is missing required split/output tasks");
         }
 
         const instrEntries = instruments.map(normalizeInstrument);
@@ -380,7 +381,7 @@ export async function runConversion(args: RunConversionArgs): Promise<void> {
         // ── 0. identify the song ─────────────────────────────────────────
         // Best effort: an unknown song, a missing Python/shazamio or a network error just
         // means the old defaults are used. Whatever the user typed wins over what Shazam found.
-        const userMeta = validateUserSongMetadata((uploadTask.settings as { metadata?: unknown }).metadata);
+        const userMeta = validateUserSongMetadata((outputTask.settings as { metadata?: unknown }).metadata);
         const identity = await identifyWithCache(
             () =>
                 externalsOverride
@@ -532,15 +533,15 @@ export async function runConversion(args: RunConversionArgs): Promise<void> {
         const notesChart = writeChart(merged);
         fs.writeFileSync(path.join(workDir, "notes.chart"), notesChart, "utf8");
 
-        // ── 4. upload_s3 (package .sng) ──────────────────────────────────
-        active = uploadTask;
-        if (uploadTask.status === "completed" && uploadTask.output_file_id) {
+        // ── 4. create_output_file (package .sng) ─────────────────────────
+        active = outputTask;
+        if (outputTask.status === "completed" && outputTask.output_file_id) {
             log("packaging already complete; nothing to do");
             await dbUpdateConversionStatus(convId, "completed");
             log("conversion completed");
             return;
         }
-        await setTask(uploadTask, "processing", 20);
+        await setTask(outputTask, "processing", 20);
         log("packaging .sng…");
 
         const entries: SngEntry[] = [];
@@ -603,8 +604,8 @@ export async function runConversion(args: RunConversionArgs): Promise<void> {
             created_at: new Date().toISOString(),
         };
         await dbInsertFile(fileRec);
-        await dbUpdateTask(uploadTask.task_id, { output_file_id: fileRec.file_id });
-        await setTask(uploadTask, "completed", 100);
+        await dbUpdateTask(outputTask.task_id, { output_file_id: fileRec.file_id });
+        await setTask(outputTask, "completed", 100);
 
         await dbUpdateConversionStatus(convId, "completed");
         // ISSUE 6: reclaim the per-conversion intermediates (stems, .opus,
@@ -730,11 +731,15 @@ function dedupeDrumNoteEvents(events: TrackEvent[]): TrackEvent[] {
     return deduped;
 }
 
-/** Coerce a possibly-null/garbage BPM into a usable number, or null. */
+/**
+ * Coerce a possibly-null/garbage BPM into a usable whole number, or null. Rounded
+ * because the audio2chart endpoint takes an integer BPM; this also covers fractional
+ * values already stored (auto-detected tempos, files saved before PATCH rounded).
+ */
 function normalizeBpm(bpm: number | null | undefined): number | null {
     if (bpm == null) return null;
-    const n = Number(bpm);
-    if (!Number.isFinite(n) || n <= 0 || n > 400) return null;
+    const n = Math.round(Number(bpm));
+    if (!Number.isFinite(n) || n < 1 || n > 400) return null;
     return n;
 }
 

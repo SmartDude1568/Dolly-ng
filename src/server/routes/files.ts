@@ -189,14 +189,15 @@ filesRouter.patch("/:file_id", async (req, res) => {
         value = null;
     } else {
         const n = Number(bpm);
-        if (!Number.isFinite(n) || n <= 0 || n > 400) {
+        // Stored as a whole number: the audio2chart endpoint takes an integer BPM.
+        const rounded = Math.round(n);
+        if (!Number.isFinite(n) || n <= 0 || n > 400 || rounded < 1) {
             res.status(400).json({
                 error: { code: "BAD_REQUEST", message: "bpm must be a number between 1 and 400, or null" },
             });
             return;
         }
-        // Allow fractional BPM but keep it tidy.
-        value = Math.round(n * 100) / 100;
+        value = rounded;
     }
 
     await dbUpdateFileBpm(record.file_id, value);

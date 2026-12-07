@@ -374,7 +374,7 @@ async function main(): Promise<void> {
             assert.strictEqual((await h.sql`SELECT COUNT(*)::int AS n FROM conversions`)[0]!.n, before);
         });
 
-        await step("typed metadata is persisted on the upload task (so retries/resumes keep it); none typed leaves settings empty", async () => {
+        await step("typed metadata is persisted on the create_output_file task (so retries/resumes keep it); none typed leaves settings empty", async () => {
             const withMeta = await h.request<ConversionBody>("/v1/conversions", {
                 method: "POST",
                 token: alice.token,
@@ -388,7 +388,7 @@ async function main(): Promise<void> {
             const settingsOf = async (id: string): Promise<unknown> =>
                 (await h.sql`
                     SELECT t.settings FROM tasks t JOIN conversion_tasks ct ON ct.task_id = t.task_id
-                    WHERE ct.conversion_id = ${id} AND t.type = 'upload_s3'`)[0]!.settings;
+                    WHERE ct.conversion_id = ${id} AND t.type = 'create_output_file'`)[0]!.settings;
             assert.deepStrictEqual(await settingsOf(withMeta.json.conversion_id), { metadata: { title: "Trim Me" } });
             assert.deepStrictEqual(await settingsOf(without.json.conversion_id), {});
             // Let both background conversions finish before the harness removes their work dir.
